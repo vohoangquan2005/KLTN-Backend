@@ -1,5 +1,12 @@
 
-import { Controller, Get, Post, Query, Body } from '@nestjs/common';
+import {
+    Controller,
+    Get,
+    Post,
+    Query,
+    Body,
+} from '@nestjs/common';
+
 import { StationsService } from './stations.service';
 
 @Controller('stations')
@@ -8,12 +15,21 @@ export class StationsController {
         private readonly stationsService: StationsService,
     ) {}
 
+    // LẤY TOÀN BỘ DANH SÁCH TRẠM SẠC
     @Get()
     async findAll() {
         return this.stationsService.findAll();
     }
 
-    // Tìm các trạm sạc gần vị trí được cung cấp
+    // TÌM KIẾM TRẠM SẠC THEO TÊN HOẶC ĐỊA CHỈ
+    @Get('search')
+    async search(
+        @Query('keyword') keyword: string,
+    ) {
+        return this.stationsService.search(keyword);
+    }
+
+    // TÌM CÁC TRẠM SẠC GẦN VỊ TRÍ NGƯỜI DÙNG
     @Get('nearby')
     findNearby(
         @Query('lat') lat: string,
@@ -27,7 +43,7 @@ export class StationsController {
         );
     }
 
-    // Tìm các trạm sạc nằm gần tuyến đường
+    // TÌM CÁC TRẠM SẠC NẰM GẦN TUYẾN ĐƯỜNG
     @Post('along-route')
     findAlongRoute(
         @Body('geometry') geometry: unknown,

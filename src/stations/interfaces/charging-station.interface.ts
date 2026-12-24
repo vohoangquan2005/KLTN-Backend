@@ -1,5 +1,5 @@
 export interface ChargingStation {
-    id: number;
+    id: string;
     source_key: string;
     ten_tram: string;
     dia_chi: string;
@@ -10,4 +10,14 @@ export interface ChargingStation {
         type: 'Point';
         coordinates: [number, number];
     };
+}
+
+export interface ChargingPileSpec {
+    cong_suat_kw: number;
+    so_cong_sac: number;
+}
+
+export interface PowerOption {
+    power_kw: number;
+    station_count: number;
 }

@@ -1,12 +1,16 @@
-
 import {
     Injectable,
     BadRequestException,
+    NotFoundException,
 } from '@nestjs/common';
 
 import { DataSource } from 'typeorm';
 
-import { ChargingStation } from './interfaces/charging-station.interface';
+import {
+    ChargingStation,
+    ChargingPileSpec,
+    PowerOption,
+} from './interfaces/charging-station.interface';
 
 @Injectable()
 export class StationsService {
@@ -256,6 +260,178 @@ export class StationsService {
                     distance_m: Number(station.distance_m),
                 },
             })),
+        };
+    }
+
+    // ==========================================
+    // LẤY DANH SÁCH CÁC MỨC CÔNG SUẤT HIỆN CÓ
+    // ==========================================
+
+    async getPowerOptions(): Promise<PowerOption[]> {
+        const rows: {
+            cong_suat_kw: string | number;
+            station_count: string | number;
+        }[] = await this.dataSource.query(`
+            SELECT
+                spec.cong_suat_kw::numeric AS cong_suat_kw,
+                COUNT(DISTINCT spec.station_id)::int AS station_count
+            FROM charging_pile_specs AS spec
+            INNER JOIN charging_stations AS station
+                ON station.id = spec.station_id
+            WHERE station.geom IS NOT NULL
+                AND spec.cong_suat_kw IS NOT NULL
+            GROUP BY spec.cong_suat_kw::numeric
+            ORDER BY spec.cong_suat_kw::numeric ASC
+        `);
+
+        return rows.map((row) => ({
+            power_kw: Number(row.cong_suat_kw),
+            station_count: Number(row.station_count),
+        }));
+    }
+
+    // ==========================================
+    // LỌC TRẠM SẠC THEO CÔNG SUẤT (kW)
+    // ==========================================
+
+    async findByPower(power: number) {
+        if (!Number.isFinite(power) || power <= 0) {
+            throw new BadRequestException(
+                'Công suất phải là số lớn hơn 0.',
+            );
+        }
+
+        const rows = await this.dataSource.query(
+            `
+            SELECT
+                station.id,
+                station.source_key,
+                station.ten_tram,
+                station.dia_chi,
+                station.kinh_do,
+                station.vi_do,
+                ST_AsGeoJSON(station.geom)::json AS geometry,
+                SUM(COALESCE(spec.so_cong_sac, 0))::int AS matched_ports
+            FROM charging_stations AS station
+            INNER JOIN charging_pile_specs AS spec
+                ON spec.station_id = station.id
+            WHERE station.geom IS NOT NULL
+                AND spec.cong_suat_kw IS NOT NULL
+                AND spec.cong_suat_kw::numeric = $1::numeric
+            GROUP BY
+                station.id,
+                station.source_key,
+                station.ten_tram,
+                station.dia_chi,
+                station.kinh_do,
+                station.vi_do,
+                station.geom
+            ORDER BY station.ten_tram ASC, station.id ASC;
+            `,
+            [power],
+        );
+
+        return {
+            type: 'FeatureCollection',
+            features: rows.map((station: any) => ({
+                type: 'Feature',
+                geometry: station.geometry,
+                properties: {
+                    id: station.id,
+                    source_key: station.source_key,
+                    ten_tram: station.ten_tram,
+                    dia_chi: station.dia_chi,
+                    kinh_do: station.kinh_do,
+                    vi_do: station.vi_do,
+                    matched_ports: Number(station.matched_ports),
+                },
+            })),
+        };
+    }
+
+    // ==========================================
+    // LẤY CHI TIẾT TRẠM SẠC KÈM CÔNG SUẤT VÀ SỐ CỔNG
+    // ==========================================
+
+    async findById(id: string) {
+        const trimmedId = id?.trim();
+        const uuidRegex =
+            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+        if (!trimmedId || !uuidRegex.test(trimmedId)) {
+            throw new BadRequestException(
+                'Mã trạm sạc không hợp lệ.',
+            );
+        }
+
+        const stations: ChargingStation[] =
+            await this.dataSource.query(
+                `
+                SELECT
+                    id,
+                    source_key,
+                    ten_tram,
+                    dia_chi,
+                    kinh_do,
+                    vi_do,
+                    ST_AsGeoJSON(geom)::json AS geometry
+                FROM charging_stations
+                WHERE id = $1
+                LIMIT 1;
+                `,
+                [trimmedId],
+            );
+
+        if (stations.length === 0) {
+            throw new NotFoundException(
+                'Không tìm thấy trạm sạc.',
+            );
+        }
+
+        const station = stations[0];
+
+        const specRows: {
+            cong_suat_kw: string | number;
+            so_cong_sac: string | number;
+        }[] = await this.dataSource.query(
+            `
+            SELECT
+                cong_suat_kw::numeric AS cong_suat_kw,
+                SUM(COALESCE(so_cong_sac, 0))::int AS so_cong_sac
+            FROM charging_pile_specs
+            WHERE station_id = $1
+                AND cong_suat_kw IS NOT NULL
+            GROUP BY cong_suat_kw::numeric
+            ORDER BY cong_suat_kw::numeric ASC;
+            `,
+            [trimmedId],
+        );
+
+        const pileSpecs: ChargingPileSpec[] = specRows.map(
+            (row) => ({
+                cong_suat_kw: Number(row.cong_suat_kw),
+                so_cong_sac: Number(row.so_cong_sac),
+            }),
+        );
+
+        const totalPorts = pileSpecs.reduce(
+            (sum, spec) => sum + spec.so_cong_sac,
+            0,
+        );
+
+        return {
+            type: 'Feature',
+            geometry: station.geometry,
+            properties: {
+                id: station.id,
+                source_key: station.source_key,
+                ten_tram: station.ten_tram,
+                dia_chi: station.dia_chi,
+                kinh_do: station.kinh_do,
+                vi_do: station.vi_do,
+                pile_specs: pileSpecs,
+                total_ports: totalPorts,
+            },
         };
     }
 

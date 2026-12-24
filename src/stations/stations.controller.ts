@@ -5,6 +5,7 @@ import {
     Post,
     Query,
     Body,
+    Param,
 } from '@nestjs/common';
 
 import { StationsService } from './stations.service';
@@ -19,6 +20,24 @@ export class StationsController {
     @Get()
     async findAll() {
         return this.stationsService.findAll();
+    }
+
+    // LẤY DANH SÁCH CÁC MỨC CÔNG SUẤT HIỆN CÓ
+    @Get('power-options')
+    async getPowerOptions() {
+        return this.stationsService.getPowerOptions();
+    }
+
+    // LỌC TRẠM SẠC THEO CÔNG SUẤT (kW)
+    @Get('by-power')
+    async findByPower(
+        @Query('power') power: string,
+    ) {
+        return this.stationsService.findByPower(
+            power === undefined || power.trim() === ''
+                ? Number.NaN
+                : Number(power),
+        );
     }
 
     // TÌM KIẾM TRẠM SẠC THEO TÊN HOẶC ĐỊA CHỈ
@@ -53,5 +72,13 @@ export class StationsController {
             geometry,
             radius === undefined ? 5000 : Number(radius),
         );
+    }
+
+    // LẤY CHI TIẾT TRẠM SẠC KÈM CÔNG SUẤT VÀ SỐ CỔNG
+    @Get(':id')
+    async findById(
+        @Param('id') id: string,
+    ) {
+        return this.stationsService.findById(id);
     }
 }

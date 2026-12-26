@@ -10,6 +10,7 @@ import {
     ChargingStation,
     ChargingPileSpec,
     PowerOption,
+    StationPileSummary,
 } from './interfaces/charging-station.interface';
 
 @Injectable()
@@ -433,6 +434,65 @@ export class StationsService {
                 total_ports: totalPorts,
             },
         };
+    }
+
+    // ==========================================
+    // LẤY TÓM TẮT CÔNG SUẤT & SỐ CỔNG CHO NHIỀU TRẠM
+    // ==========================================
+
+    async getPileSummaries(
+        stationIds: unknown,
+    ): Promise<Record<string, StationPileSummary>> {
+        if (!Array.isArray(stationIds)) {
+            throw new BadRequestException(
+                'Danh sách mã trạm sạc không hợp lệ.',
+            );
+        }
+
+        const uuidRegex =
+            /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+        const validIds = [
+            ...new Set(
+                stationIds
+                    .filter((id): id is string => typeof id === 'string')
+                    .map((id) => id.trim())
+                    .filter((id) => uuidRegex.test(id)),
+            ),
+        ].slice(0, 2000);
+
+        if (validIds.length === 0) {
+            return {};
+        }
+
+        const rows: {
+            station_id: string;
+            max_power_kw: string | number;
+            total_ports: string | number;
+        }[] = await this.dataSource.query(
+            `
+            SELECT
+                station_id,
+                MAX(cong_suat_kw::numeric) AS max_power_kw,
+                SUM(COALESCE(so_cong_sac, 0))::int AS total_ports
+            FROM charging_pile_specs
+            WHERE station_id = ANY($1::uuid[])
+                AND cong_suat_kw IS NOT NULL
+            GROUP BY station_id;
+            `,
+            [validIds],
+        );
+
+        const summaries: Record<string, StationPileSummary> = {};
+
+        for (const row of rows) {
+            summaries[row.station_id] = {
+                max_power_kw: Number(row.max_power_kw),
+                total_ports: Number(row.total_ports),
+            };
+        }
+
+        return summaries;
     }
 
     // ==========================================

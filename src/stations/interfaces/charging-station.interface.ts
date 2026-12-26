@@ -21,3 +21,8 @@ export interface PowerOption {
     power_kw: number;
     station_count: number;
 }
+
+export interface StationPileSummary {
+    max_power_kw: number;
+    total_ports: number;
+}

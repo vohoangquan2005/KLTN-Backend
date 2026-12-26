@@ -74,6 +74,14 @@ export class StationsController {
         );
     }
 
+    // LẤY TÓM TẮT CÔNG SUẤT VÀ SỐ CỔNG CHO NHIỀU TRẠM SẠC
+    @Post('pile-summaries')
+    getPileSummaries(
+        @Body('stationIds') stationIds: unknown,
+    ) {
+        return this.stationsService.getPileSummaries(stationIds);
+    }
+
     // LẤY CHI TIẾT TRẠM SẠC KÈM CÔNG SUẤT VÀ SỐ CỔNG
     @Get(':id')
     async findById(
